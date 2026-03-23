@@ -1,98 +1,217 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useEffect, useMemo, useState } from "react";
+import { SafeAreaView, StyleSheet, Text, View, FlatList } from "react-native";
+import { Chess } from "chess.js";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+const pieceMap: Record<string, string> = {
+  p: "♟",
+  r: "♜",
+  n: "♞",
+  b: "♝",
+  q: "♛",
+  k: "♚",
+  P: "♙",
+  R: "♖",
+  N: "♘",
+  B: "♗",
+  Q: "♕",
+  K: "♔",
+};
+
+const sampleMoves = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6"];
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [game, setGame] = useState(() => new Chess());
+  const [moveHistory, setMoveHistory] = useState<string[]>([]);
+  const [whiteTime, setWhiteTime] = useState(600);
+  const [blackTime, setBlackTime] = useState(600);
+  const [status, setStatus] = useState("Waiting for game to begin...");
+  const [currentTurn, setCurrentTurn] = useState<"w" | "b">("w");
+  const [moveIndex, setMoveIndex] = useState(0);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setWhiteTime((prev) => (currentTurn === "w" && prev > 0 ? prev - 1 : prev));
+      setBlackTime((prev) => (currentTurn === "b" && prev > 0 ? prev - 1 : prev));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [currentTurn]);
+
+  useEffect(() => {
+    const moveTimer = setInterval(() => {
+      if (moveIndex >= sampleMoves.length) {
+        setStatus("Demo complete.");
+        return;
+      }
+
+      const newGame = new Chess(game.fen());
+      const move = sampleMoves[moveIndex];
+      const result = newGame.move(move);
+
+      if (result) {
+        setGame(newGame);
+        setMoveHistory(newGame.history());
+        setCurrentTurn(newGame.turn());
+        setStatus(`Move detected: ${result.san}`);
+        setMoveIndex((prev) => prev + 1);
+      }
+    }, 3000);
+
+    return () => clearInterval(moveTimer);
+  }, [game, moveIndex]);
+
+  const board = useMemo(() => game.board(), [game]);
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <Text style={styles.title}>Live Chess Feed</Text>
+
+      <View style={styles.statusBox}>
+        <Text style={styles.statusText}>{status}</Text>
+        <Text style={styles.turnText}>
+          Turn: {currentTurn === "w" ? "White" : "Black"}
+        </Text>
+      </View>
+
+      <View style={styles.clockRow}>
+        <View style={styles.clockBox}>
+          <Text style={styles.clockLabel}>White</Text>
+          <Text style={styles.clockText}>{formatTime(whiteTime)}</Text>
+        </View>
+
+        <View style={styles.clockBox}>
+          <Text style={styles.clockLabel}>Black</Text>
+          <Text style={styles.clockText}>{formatTime(blackTime)}</Text>
+        </View>
+      </View>
+
+      <View style={styles.boardContainer}>
+        {board.map((row, rowIndex) => (
+          <View key={rowIndex} style={styles.boardRow}>
+            {row.map((square, colIndex) => {
+              const isLight = (rowIndex + colIndex) % 2 === 0;
+              return (
+                <View
+                  key={`${rowIndex}-${colIndex}`}
+                  style={[
+                    styles.square,
+                    { backgroundColor: isLight ? "#f0d9b5" : "#b58863" },
+                  ]}
+                >
+                  <Text style={styles.pieceText}>
+                    {square ? pieceMap[square.color === "w" ? square.type.toUpperCase() : square.type] : ""}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.movesSection}>
+        <Text style={styles.movesTitle}>Move History</Text>
+        <FlatList
+          data={moveHistory}
+          keyExtractor={(_, index) => index.toString()}
+          numColumns={2}
+          renderItem={({ item, index }) => (
+            <Text style={styles.moveItem}>
+              {index + 1}. {item}
+            </Text>
+          )}
+        />
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    backgroundColor: "#eef3f8",
+    padding: 16,
   },
-  stepContainer: {
-    gap: 8,
+  title: {
+    fontSize: 28,
+    fontWeight: "700",
+    textAlign: "center",
+    marginBottom: 12,
+  },
+  statusBox: {
+    backgroundColor: "#ffffff",
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+  statusText: {
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  turnText: {
+    marginTop: 4,
+    fontSize: 14,
+    color: "#444",
+  },
+  clockRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 16,
+    gap: 12,
+  },
+  clockBox: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+    padding: 14,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  clockLabel: {
+    fontSize: 14,
+    color: "#555",
+  },
+  clockText: {
+    fontSize: 26,
+    fontWeight: "700",
+    marginTop: 4,
+  },
+  boardContainer: {
+    alignSelf: "center",
+    borderWidth: 2,
+    borderColor: "#333",
+  },
+  boardRow: {
+    flexDirection: "row",
+  },
+  square: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pieceText: {
+    fontSize: 28,
+  },
+  movesSection: {
+    marginTop: 18,
+    flex: 1,
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    padding: 12,
+  },
+  movesTitle: {
+    fontSize: 18,
+    fontWeight: "700",
     marginBottom: 8,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  moveItem: {
+    width: "50%",
+    fontSize: 15,
+    marginBottom: 6,
   },
 });
