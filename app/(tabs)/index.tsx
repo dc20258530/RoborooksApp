@@ -1,6 +1,14 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { SafeAreaView, StyleSheet, Text, View, FlatList } from "react-native";
 import { Chess } from "chess.js";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  FlatList,
+  Pressable,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 const pieceMap: Record<string, string> = {
   p: "♟",
@@ -17,7 +25,7 @@ const pieceMap: Record<string, string> = {
   K: "♔",
 };
 
-const sampleMoves = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6"];
+// const sampleMoves = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6"];
 
 export default function HomeScreen() {
   const [game, setGame] = useState(() => new Chess());
@@ -27,6 +35,7 @@ export default function HomeScreen() {
   const [status, setStatus] = useState("Waiting for game to begin...");
   const [currentTurn, setCurrentTurn] = useState<"w" | "b">("w");
   const [moveIndex, setMoveIndex] = useState(0);
+  const [isRobotThinking, setIsRobotThinking] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -37,28 +46,86 @@ export default function HomeScreen() {
     return () => clearInterval(timer);
   }, [currentTurn]);
 
-  useEffect(() => {
-    const moveTimer = setInterval(() => {
-      if (moveIndex >= sampleMoves.length) {
-        setStatus("Demo complete.");
-        return;
+  const handleRobotTurn = async () => {
+    if (isRobotThinking) return;
+
+    if (currentTurn !== "b") {
+      Alert.alert("Not robot's turn", "The robot can only move on Black's turn.");
+      return;
+    }
+
+    try {
+      setIsRobotThinking(true);
+      setStatus("Sending turn to robot...");
+
+      const response = await fetch("http://YOUR_SERVER_IP:8000/robot-move", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          fen: game.fen(),
+          whiteTime,
+          blackTime,
+          robotColor: "b",
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Server returned ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      if (!data.move) {
+        throw new Error("No move returned from robot service.");
       }
 
       const newGame = new Chess(game.fen());
-      const move = sampleMoves[moveIndex];
-      const result = newGame.move(move);
+      const result = newGame.move(data.move);
 
-      if (result) {
-        setGame(newGame);
-        setMoveHistory(newGame.history());
-        setCurrentTurn(newGame.turn());
-        setStatus(`Move detected: ${result.san}`);
-        setMoveIndex((prev) => prev + 1);
+      if (!result) {
+        throw new Error(`Illegal move returned: ${data.move}`);
       }
-    }, 3000);
 
-    return () => clearInterval(moveTimer);
-  }, [game, moveIndex]);
+      setGame(newGame);
+      setMoveHistory(newGame.history());
+      setCurrentTurn(newGame.turn());
+      setStatus(
+        data.status ??
+          `Robot played ${result.san}${data.executed ? " and executed the move." : "."}`
+      );
+    } catch (error) {
+      console.error(error);
+      setStatus("Robot move failed.");
+      Alert.alert("Robot Move Error", String(error));
+    } finally {
+      setIsRobotThinking(false);
+    }
+  };
+
+  // useEffect(() => {
+  //   const moveTimer = setInterval(() => {
+  //     if (moveIndex >= sampleMoves.length) {
+  //       setStatus("Demo complete.");
+  //       return;
+  //     }
+
+  //     const newGame = new Chess(game.fen());
+  //     const move = sampleMoves[moveIndex];
+  //     const result = newGame.move(move);
+
+  //     if (result) {
+  //       setGame(newGame);
+  //       setMoveHistory(newGame.history());
+  //       setCurrentTurn(newGame.turn());
+  //       setStatus(`Move detected: ${result.san}`);
+  //       setMoveIndex((prev) => prev + 1);
+  //     }
+  //   }, 3000);
+
+  //   return () => clearInterval(moveTimer);
+  // }, [game, moveIndex]);
 
   const board = useMemo(() => game.board(), [game]);
 
@@ -89,6 +156,21 @@ export default function HomeScreen() {
           <Text style={styles.clockLabel}>Black</Text>
           <Text style={styles.clockText}>{formatTime(blackTime)}</Text>
         </View>
+      </View>
+
+      <View style={styles.buttonRow}>
+        <Pressable
+          style={[
+            styles.robotButton,
+            (isRobotThinking || currentTurn !== "b") && styles.robotButtonDisabled,
+          ]}
+          onPress={handleRobotTurn}
+          disabled={isRobotThinking || currentTurn !== "b"}
+        >
+          <Text style={styles.robotButtonText}>
+            {isRobotThinking ? "Robot Moving..." : "Pass Turn"}
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.boardContainer}>
@@ -213,5 +295,25 @@ const styles = StyleSheet.create({
     width: "50%",
     fontSize: 15,
     marginBottom: 6,
+  },
+  buttonRow: {
+  marginBottom: 16,
+  },
+
+  robotButton: {
+    backgroundColor: "#1f6feb",
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+
+  robotButtonDisabled: {
+    opacity: 0.55,
+  },
+
+  robotButtonText: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "700",
   },
 });
